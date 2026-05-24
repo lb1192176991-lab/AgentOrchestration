@@ -36,6 +36,35 @@ class AgentSandbox:
     def get_path(self, agent_id: str) -> Optional[Path]:
         return self._sandboxes.get(agent_id)
 
+    def safe_child_path(self, agent_id: str, *child_segments: str) -> Optional[Path]:
+        """Return a validated child path inside the agent's sandbox.
+
+        Joins *child_segments onto the agent's sandbox root and verifies
+        the result is still inside the sandbox. This prevents path traversal
+        attacks via e.g. ``safe_child_path("agent-1", "../../etc/passwd")``.
+
+        Args:
+            agent_id: The sandbox agent identifier.
+            *child_segments: One or more relative path components to join.
+
+        Returns:
+            The resolved child Path if valid, or None if the agent_id
+            is unknown or the resulting path escapes the sandbox root.
+        """
+        sandbox = self._sandboxes.get(agent_id)
+        if sandbox is None:
+            return None
+
+        child = sandbox.joinpath(*child_segments).resolve()
+        sandbox_resolved = sandbox.resolve()
+
+        try:
+            child.relative_to(sandbox_resolved)
+        except ValueError:
+            return None
+
+        return child
+
     def apply_limits(self, agent_id: str, limits: ResourceLimits) -> None:
         try:
             resource.setrlimit(resource.RLIMIT_CPU, (limits.cpu_time, limits.cpu_time))
